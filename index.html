@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Family Tree Editor</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Segoe UI', system-ui, sans-serif; background: #1a1a2e; color: #e0e0e0; height: 100vh; display: flex; flex-direction: column; }
+header { background: #16213e; padding: 8px 16px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #0f3460; z-index: 10; }
+header h1 { font-size: 16px; color: #e94560; }
+header button { background: #0f3460; color: #e0e0e0; border: 1px solid #e94560; padding: 4px 12px; border-radius: 4px; cursor: pointer; font-size: 13px; }
+header button:hover { background: #e94560; }
+.main { display: flex; flex: 1; overflow: hidden; }
+#sidebar { width: 320px; min-width: 320px; background: #16213e; border-right: 1px solid #0f3460; display: flex; flex-direction: column; overflow: hidden; }
+#sidebar h2 { font-size: 13px; padding: 8px 12px; background: #0f3460; color: #e94560; }
+#mass-input { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+#mass-input textarea { flex: 1; background: #1a1a2e; color: #e0e0e0; border: none; padding: 8px 12px; font-family: 'Consolas', monospace; font-size: 13px; resize: none; outline: none; }
+#mass-input textarea::placeholder { color: #555; }
+#mass-input .actions { padding: 8px; display: flex; gap: 6px; }
+#mass-input .actions button { flex: 1; background: #0f3460; color: #e0e0e0; border: 1px solid #e94560; padding: 6px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+#mass-input .actions button:hover { background: #e94560; }
+#person-list { max-height: 200px; overflow-y: auto; border-top: 1px solid #0f3460; }
+#person-list .person-item { padding: 4px 12px; font-size: 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
+#person-list .person-item:hover { background: #0f3460; }
+#person-list .person-item .del { color: #e94560; cursor: pointer; opacity: 0.5; }
+#person-list .person-item .del:hover { opacity: 1; }
+#canvas-wrap { flex: 1; position: relative; overflow: hidden; }
+canvas { position: absolute; top: 0; left: 0; }
+#status { position: absolute; bottom: 8px; right: 8px; font-size: 11px; color: #555; }
+#tooltip { position: absolute; display: none; background: #16213e; border: 1px solid #e94560; padding: 6px 10px; border-radius: 4px; font-size: 12px; pointer-events: none; z-index: 20; }
+#edit-popup { position: absolute; display: none; background: #16213e; border: 1px solid #e94560; border-radius: 6px; padding: 12px; z-index: 30; min-width: 200px; }
+#edit-popup .edit-field { margin-bottom: 8px; }
+#edit-popup .edit-field:last-child { margin-bottom: 0; }
+#edit-popup label { display: block; font-size: 11px; color: #999; margin-bottom: 2px; }
+#edit-popup input { width: 100%; background: #1a1a2e; color: #e0e0e0; border: 1px solid #0f3460; padding: 4px 8px; border-radius: 3px; font-size: 13px; outline: none; box-sizing: border-box; }
+#edit-popup input:focus { border-color: #e94560; }
+body.medieval { background: #1a0f0a; color: #d4a574; }
+body.medieval header { background: #2c1810; border-bottom-color: #5c3a1e; }
+body.medieval header h1 { color: #d4a574; }
+body.medieval header button { background: #3d2510; border-color: #8b5e3c; color: #d4a574; }
+body.medieval header button:hover { background: #8b5e3c; }
+body.medieval #sidebar { background: #2c1810; border-right-color: #5c3a1e; }
+body.medieval #sidebar h2 { background: #3d2510; color: #d4a574; }
+body.medieval #mass-input textarea { background: #1a0f0a; color: #d4a574; }
+body.medieval #mass-input textarea::placeholder { color: #5c3a1e; }
+body.medieval #mass-input .actions button { background: #3d2510; border-color: #8b5e3c; color: #d4a574; }
+body.medieval #mass-input .actions button:hover { background: #8b5e3c; }
+body.medieval #person-list { border-top-color: #5c3a1e; }
+body.medieval #person-list .person-item:hover { background: #3d2510; }
+body.medieval #person-list .person-item .del { color: #d4a574; }
+body.medieval #tooltip { background: #2c1810; border-color: #8b5e3c; }
+body.medieval #edit-popup { background: #3d2510; border-color: #8b5e3c; }
+body.medieval #edit-popup label { color: #a07850; }
+body.medieval #edit-popup input { background: #2c1810; color: #d4a574; border-color: #5c3a1e; }
+body.medieval #edit-popup input:focus { border-color: #d4a574; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Family Tree</h1>
+  <button onclick="exportJSON()">Export JSON</button>
+  <button onclick="importJSON()">Import JSON</button>
+  <button onclick="clearAll()">Clear All</button>
+  <button id="theme-toggle" onclick="toggleMedieval()">Medieval</button>
+  <input type="file" id="import-file" accept=".json" style="display:none" onchange="handleImport(event)">
+</header>
+<div class="main">
+  <div id="sidebar">
+    <h2>Mass Input (one relation per line)</h2>
+    <div id="mass-input">
+      <textarea id="input-text" placeholder="Format: parent -> child
+Examples:
+John Smith -> Mary Smith
+John Smith -> Bob Smith
+Mary Smith -> Alice Jones
+
+Or just use >:
+Mary Smith > Tom Jones
+
+Paste many lines at once then click Apply."></textarea>
+      <div class="actions">
+        <button onclick="applyInput()">Apply</button>
+        <button onclick="document.getElementById('input-text').value=''">Clear Input</button>
+      </div>
+    </div>
+    <h2>People</h2>
+    <div id="person-list"></div>
+  </div>
+  <div id="canvas-wrap">
+    <canvas id="tree-canvas"></canvas>
+    <div id="status">Saved</div>
+    <div id="tooltip"></div>
+    <div id="edit-popup">
+      <div class="edit-field"><label>Name</label><input type="text" id="edit-name" oninput="onEditChange()"></div>
+      <div class="edit-field"><label>Birth Year</label><input type="number" id="edit-birth" oninput="onEditChange()"></div>
+      <div class="edit-field"><label>Death Year</label><input type="number" id="edit-death" oninput="onEditChange()"></div>
+    </div>
+  </div>
+</div>
+<script>
+// --- Data Model ---
+let data = { persons: {}, relations: [] };
+// persons: { id: { id, name, birthYear, deathYear } }
+// relations: [ { type: 'parent-child', parent: id, child: id } ]
+
+let nextId = 1;
+let panX = 0, panY = 0, zoom = 1;
+let dragging = false, dragStart = { x: 0, y: 0 }, panStart = { x: 0, y: 0 };
+let layoutCache = {};
+let medievalMode = false;
+let editingId = null;
+
+function genId() { return 'p' + (nextId++); }
+
+function findOrCreate(name) {
+  name = name.trim();
+  if (!name) return null;
+  for (const p of Object.values(data.persons)) {
+    if (p.name.toLowerCase() === name.toLowerCase()) return p.id;
+  }
+  const id = genId();
+  data.persons[id] = { id, name, birthYear: null, deathYear: null };
+  return id;
+}
+
+function addRelation(type, parentId, childId) {
+  const exists = data.relations.some(r =>
+    r.type === type && r.parent === parentId && r.child === childId
+  );
+  if (!exists) {
+    data.relations.push({ type, parent: parentId, child: childId });
+  }
+}
+
+function applyInput() {
+  const text = document.getElementById('input-text').value;
+  const lines = text.split('\n');
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    if (trimmed.includes('>')) {
+      const sep = trimmed.includes('->') ? '->' : '>';
+      const parts = trimmed.split(sep);
+      if (parts.length === 2) {
+        const parentId = findOrCreate(parts[0]);
+        const childId = findOrCreate(parts[1]);
+        if (parentId && childId) addRelation('parent-child', parentId, childId);
+      }
+    } else if (trimmed.includes('=')) {
+      const parts = trimmed.split('=');
+      if (parts.length === 2) {
+        findOrCreate(parts[0]);
+        findOrCreate(parts[1]);
+      }
+    } else {
+      findOrCreate(trimmed);
+    }
+  }
+  save();
+  renderList();
+  layoutAndDraw();
+}
+
+// --- Helpers ---
+function getFont() {
+  return medievalMode ? '13px Georgia, "Times New Roman", serif' : '12px "Segoe UI", system-ui, sans-serif';
+}
+function getSmallFont() {
+  return medievalMode ? '11px Georgia, "Times New Roman", serif' : '10px "Segoe UI", system-ui, sans-serif';
+}
+function getYearText(person) {
+  const parts = [];
+  if (person.birthYear) parts.push('b.' + person.birthYear);
+  if (person.deathYear) parts.push('d.' + person.deathYear);
+  return parts.join(' \u2014 ');
+}
+
+// --- Persistence ---
+function save() {
+  localStorage.setItem('family-tree-data', JSON.stringify({ ...data, nextId }));
+  showStatus('Saved');
+}
+
+function load() {
+  const raw = localStorage.getItem('family-tree-data');
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      data.persons = parsed.persons || {};
+      data.relations = parsed.relations || [];
+      nextId = parsed.nextId || 1;
+    } catch(e) { /* ignore */ }
+  }
+  medievalMode = localStorage.getItem('medieval-mode') === 'true';
+  applyTheme();
+}
+
+function showStatus(msg) {
+  const el = document.getElementById('status');
+  el.textContent = msg;
+  setTimeout(() => el.textContent = '', 2000);
+}
+
+// --- Theme ---
+function applyTheme() {
+  document.body.classList.toggle('medieval', medievalMode);
+  document.getElementById('theme-toggle').textContent = medievalMode ? 'Modern' : 'Medieval';
+}
+
+function toggleMedieval() {
+  medievalMode = !medievalMode;
+  localStorage.setItem('medieval-mode', String(medievalMode));
+  applyTheme();
+  layoutAndDraw();
+}
+
+// --- Export / Import ---
+function exportJSON() {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'family-tree.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function importJSON() {
+  document.getElementById('import-file').click();
+}
+
+function handleImport(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(ev) {
+    try {
+      const parsed = JSON.parse(ev.target.result);
+      data.persons = parsed.persons || {};
+      data.relations = parsed.relations || [];
+      let maxId = 0;
+      for (const id of Object.keys(data.persons)) {
+        const num = parseInt(id.replace('p', ''));
+        if (num > maxId) maxId = num;
+      }
+      nextId = maxId + 1;
+      save();
+      renderList();
+      layoutAndDraw();
+    } catch(err) { alert('Invalid JSON file'); }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+}
+
+function clearAll() {
+  if (!confirm('Delete all data?')) return;
+  data = { persons: {}, relations: [] };
+  nextId = 1;
+  save();
+  renderList();
+  layoutAndDraw();
+}
+
+// --- Person List ---
+function renderList() {
+  const el = document.getElementById('person-list');
+  const sorted = Object.values(data.persons).sort((a, b) => a.name.localeCompare(b.name));
+  el.innerHTML = sorted.map(p => {
+    const years = getYearText(p);
+    const yearSpan = years ? `<span style="color:#777;font-size:11px"> ${years}</span>` : '';
+    return `<div class="person-item" title="${p.id}"><span>${p.name}${yearSpan}</span><span class="del" onclick="deletePerson('${p.id}')">&#x2715;</span></div>`;
+  }).join('');
+}
+
+function deletePerson(id) {
+  if (editingId === id) hideEditPopup();
+  delete data.persons[id];
+  data.relations = data.relations.filter(r => r.parent !== id && r.child !== id);
+  save();
+  renderList();
+  layoutAndDraw();
+}
+
+// --- Layout: Sugiyama-style layered tree ---
+const canvas = document.getElementById('tree-canvas');
+const ctx = canvas.getContext('2d');
+
+function computeLayout() {
+  const persons = Object.keys(data.persons);
+  if (persons.length === 0) return {};
+
+  // Measure text to compute per-node dimensions
+  const nodeWidths = {};
+  const nodeHeights = {};
+  const MIN_W = 140;
+  const PADDING = 28;
+
+  ctx.font = getFont();
+  for (const id of persons) {
+    const person = data.persons[id];
+    const nameW = ctx.measureText(person.name).width;
+    const yearText = getYearText(person);
+    let yearW = 0;
+    if (yearText) {
+      ctx.font = getSmallFont();
+      yearW = ctx.measureText(yearText).width;
+      ctx.font = getFont();
+    }
+    const textW = Math.max(nameW, yearW);
+    nodeWidths[id] = Math.max(MIN_W, textW + PADDING);
+    nodeHeights[id] = yearText ? 55 : 40;
+  }
+
+  // Build adjacency
+  const childrenOf = {};
+  const parentOf = {};
+  for (const id of persons) { childrenOf[id] = []; parentOf[id] = []; }
+  for (const r of data.relations) {
+    if (r.type === 'parent-child' && data.persons[r.parent] && data.persons[r.child]) {
+      childrenOf[r.parent].push(r.child);
+      parentOf[r.child].push(r.parent);
+    }
+  }
+
+  // Compute height (longest path to leaf)
+  const height = {};
+  function computeHeight(id, visiting) {
+    if (height[id] !== undefined) return height[id];
+    if (visiting.has(id)) return 0;
+    visiting.add(id);
+    const ch = childrenOf[id];
+    height[id] = ch.length === 0 ? 0 : 1 + Math.max(...ch.map(c => computeHeight(c, visiting)));
+    visiting.delete(id);
+    return height[id];
+  }
+  for (const id of persons) computeHeight(id, new Set());
+
+  const globalMax = Math.max(0, ...Object.values(height));
+  const layer = {};
+  for (const id of persons) {
+    layer[id] = globalMax - height[id];
+  }
+
+  // Align co-parents and enforce parent < child
+  let changed = true;
+  for (let safety = 0; safety < 100 && changed; safety++) {
+    changed = false;
+    for (const childId of persons) {
+      const parents = parentOf[childId];
+      if (parents.length < 2) continue;
+      const maxParentLayer = Math.max(...parents.map(p => layer[p]));
+      for (const p of parents) {
+        if (layer[p] < maxParentLayer) {
+          layer[p] = maxParentLayer;
+          changed = true;
+        }
+      }
+    }
+    for (const r of data.relations) {
+      if (r.type !== 'parent-child') continue;
+      if (!data.persons[r.parent] || !data.persons[r.child]) continue;
+      if (layer[r.parent] >= layer[r.child]) {
+        layer[r.child] = layer[r.parent] + 1;
+        changed = true;
+      }
+    }
+  }
+
+  // Group by layer
+  const layers = {};
+  let maxLayer = 0;
+  for (const id of persons) {
+    const l = layer[id] || 0;
+    if (!layers[l]) layers[l] = [];
+    layers[l].push(id);
+    if (l > maxLayer) maxLayer = l;
+  }
+
+  function normPos(id) {
+    const l = layer[id];
+    const arr = layers[l];
+    if (!arr || arr.length <= 1) return 0.5;
+    return arr.indexOf(id) / (arr.length - 1);
+  }
+
+  // Barycenter iterations
+  for (let iter = 0; iter < 30; iter++) {
+    for (let l = 1; l <= maxLayer; l++) {
+      if (!layers[l]) continue;
+      const bary = {};
+      for (const id of layers[l]) {
+        const parents = parentOf[id];
+        bary[id] = parents.length > 0
+          ? parents.reduce((s, p) => s + normPos(p), 0) / parents.length
+          : normPos(id);
+      }
+      layers[l].sort((a, b) => bary[a] - bary[b]);
+    }
+    for (let l = maxLayer - 1; l >= 0; l--) {
+      if (!layers[l]) continue;
+      const bary = {};
+      for (const id of layers[l]) {
+        const children = childrenOf[id];
+        bary[id] = children.length > 0
+          ? children.reduce((s, c) => s + normPos(c), 0) / children.length
+          : normPos(id);
+      }
+      layers[l].sort((a, b) => bary[a] - bary[b]);
+    }
+  }
+
+  // Assign positions with variable widths
+  const gapX = 30, gapY = 70;
+  const maxNodeH = Math.max(40, ...persons.map(id => nodeHeights[id]));
+  const positions = {};
+
+  let maxWidth = 0;
+  for (let l = 0; l <= maxLayer; l++) {
+    const nodes = layers[l] || [];
+    const w = nodes.reduce((sum, id) => sum + nodeWidths[id], 0) + Math.max(0, nodes.length - 1) * gapX;
+    if (w > maxWidth) maxWidth = w;
+  }
+
+  for (let l = 0; l <= maxLayer; l++) {
+    const nodes = layers[l] || [];
+    const totalW = nodes.reduce((sum, id) => sum + nodeWidths[id], 0) + Math.max(0, nodes.length - 1) * gapX;
+    const startX = (maxWidth - totalW) / 2;
+    let currentX = startX;
+    for (let i = 0; i < nodes.length; i++) {
+      const id = nodes[i];
+      positions[id] = {
+        x: currentX,
+        y: l * (maxNodeH + gapY),
+        w: nodeWidths[id],
+        h: nodeHeights[id],
+        layer: l
+      };
+      currentX += nodeWidths[id] + gapX;
+    }
+  }
+
+  return positions;
+}
+
+// --- Drawing ---
+function resizeCanvas() {
+  const wrap = document.getElementById('canvas-wrap');
+  canvas.width = wrap.clientWidth * devicePixelRatio;
+  canvas.height = wrap.clientHeight * devicePixelRatio;
+  canvas.style.width = wrap.clientWidth + 'px';
+  canvas.style.height = wrap.clientHeight + 'px';
+}
+
+function layoutAndDraw() {
+  layoutCache = computeLayout();
+  if (Object.keys(layoutCache).length > 0 && panX === 0 && panY === 0) {
+    autoCenter();
+  }
+  draw();
+}
+
+function autoCenter() {
+  const wrap = document.getElementById('canvas-wrap');
+  const positions = Object.values(layoutCache);
+  if (positions.length === 0) return;
+  const minX = Math.min(...positions.map(p => p.x));
+  const maxX = Math.max(...positions.map(p => p.x + p.w));
+  const minY = Math.min(...positions.map(p => p.y));
+  const maxY = Math.max(...positions.map(p => p.y + p.h));
+  const cxx = (minX + maxX) / 2;
+  const cyy = (minY + maxY) / 2;
+  panX = wrap.clientWidth / 2 - cxx;
+  panY = wrap.clientHeight / 2 - cyy + 20;
+}
+
+function draw() {
+  resizeCanvas();
+  const dpr = devicePixelRatio;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const w = canvas.width / dpr;
+  const h = canvas.height / dpr;
+
+  if (medievalMode) {
+    const grad = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) / 1.5);
+    grad.addColorStop(0, '#2c1810');
+    grad.addColorStop(1, '#1a0f0a');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+  } else {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  ctx.save();
+  ctx.translate(panX, panY);
+  ctx.scale(zoom, zoom);
+
+  const pos = layoutCache;
+
+  if (medievalMode) {
+    drawTreeTrunk(pos);
+    drawMedievalEdges(pos);
+    drawMedievalNodes(pos);
+  } else {
+    drawModernEdges(pos);
+    drawModernNodes(pos);
+  }
+
+  ctx.restore();
+}
+
+// --- Modern Drawing ---
+function drawModernEdges(pos) {
+  for (const r of data.relations) {
+    if (r.type !== 'parent-child') continue;
+    const pPos = pos[r.parent];
+    const cPos = pos[r.child];
+    if (!pPos || !cPos) continue;
+
+    const px = pPos.x + pPos.w / 2;
+    const py = pPos.y + pPos.h;
+    const cx2 = cPos.x + cPos.w / 2;
+    const cy2 = cPos.y;
+
+    if (pPos.layer === cPos.layer) {
+      const fromX = pPos.x + pPos.w;
+      const fromY = pPos.y + pPos.h / 2;
+      const toX = cPos.x;
+      const toY = cPos.y + cPos.h / 2;
+      ctx.beginPath();
+      ctx.moveTo(fromX, fromY);
+      ctx.bezierCurveTo(fromX + 30, fromY, toX - 30, toY, toX, toY);
+      ctx.strokeStyle = '#e9456088';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      drawArrowHead(ctx, toX - 20, toY, toX, toY, '#e9456088');
+    } else {
+      const midY = (py + cy2) / 2;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.bezierCurveTo(px, midY, cx2, midY, cx2, cy2);
+      ctx.strokeStyle = '#0f346099';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      drawArrowHead(ctx, cx2, midY, cx2, cy2, '#0f3460cc');
+    }
+  }
+}
+
+function drawModernNodes(pos) {
+  for (const id of Object.keys(data.persons)) {
+    const p = pos[id];
+    if (!p) continue;
+
+    ctx.fillStyle = '#16213e';
+    ctx.strokeStyle = '#e94560';
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, p.x, p.y, p.w, p.h, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    const person = data.persons[id];
+    const yearText = getYearText(person);
+    ctx.fillStyle = '#e0e0e0';
+    ctx.font = getFont();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (yearText) {
+      ctx.fillText(person.name, p.x + p.w / 2, p.y + p.h / 2 - 9);
+      ctx.font = getSmallFont();
+      ctx.fillStyle = '#999';
+      ctx.fillText(yearText, p.x + p.w / 2, p.y + p.h / 2 + 10);
+    } else {
+      ctx.fillText(person.name, p.x + p.w / 2, p.y + p.h / 2);
+    }
+  }
+}
+
+// --- Medieval Drawing ---
+function drawTreeTrunk(pos) {
+  const allNodes = Object.values(pos);
+  if (allNodes.length === 0) return;
+
+  const minX = Math.min(...allNodes.map(p => p.x));
+  const maxX = Math.max(...allNodes.map(p => p.x + p.w));
+  const minY = Math.min(...allNodes.map(p => p.y));
+  const maxY = Math.max(...allNodes.map(p => p.y + p.h));
+  const centerX = (minX + maxX) / 2;
+
+  const trunkBottom = maxY + 100;
+  const trunkTop = minY - 30;
+
+  // Main trunk
+  ctx.strokeStyle = '#3d2510';
+  ctx.lineWidth = 16;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(centerX, trunkBottom);
+  ctx.bezierCurveTo(
+    centerX + 8, trunkBottom * 0.6 + trunkTop * 0.4,
+    centerX - 8, trunkBottom * 0.3 + trunkTop * 0.7,
+    centerX, trunkTop
+  );
+  ctx.stroke();
+
+  // Inner trunk highlight
+  ctx.strokeStyle = '#4a2e15';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(centerX, trunkBottom);
+  ctx.bezierCurveTo(
+    centerX + 6, trunkBottom * 0.6 + trunkTop * 0.4,
+    centerX - 6, trunkBottom * 0.3 + trunkTop * 0.7,
+    centerX, trunkTop
+  );
+  ctx.stroke();
+}
+
+function drawMedievalEdges(pos) {
+  ctx.lineCap = 'round';
+  for (const r of data.relations) {
+    if (r.type !== 'parent-child') continue;
+    const pPos = pos[r.parent];
+    const cPos = pos[r.child];
+    if (!pPos || !cPos) continue;
+
+    const px = pPos.x + pPos.w / 2;
+    const py = pPos.y + pPos.h;
+    const cx2 = cPos.x + cPos.w / 2;
+    const cy2 = cPos.y;
+    const midY = (py + cy2) / 2;
+    const wobble = ((px + cy2) % 7) - 3;
+
+    // Thick branch
+    ctx.strokeStyle = '#5c3a1e';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.bezierCurveTo(px + wobble, midY, cx2 - wobble, midY, cx2, cy2);
+    ctx.stroke();
+
+    // Inner highlight
+    ctx.strokeStyle = '#7a5535';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.bezierCurveTo(px + wobble, midY, cx2 - wobble, midY, cx2, cy2);
+    ctx.stroke();
+  }
+}
+
+function drawScrollBox(x, y, w, h) {
+  const r = 8;
+  const bodyX = x + r;
+  const bodyW = w - 2 * r;
+  const ry = h / 2 + 3;
+  const cy = y + h / 2;
+
+  // Back of rolls (darker)
+  ctx.fillStyle = '#a07850';
+  ctx.beginPath();
+  ctx.ellipse(bodyX, cy, r, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(bodyX + bodyW, cy, r, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Parchment body
+  ctx.fillStyle = '#d4a574';
+  ctx.fillRect(bodyX - 1, cy - ry, bodyW + 2, ry * 2);
+
+  // Front of left roll (left-facing semicircle)
+  ctx.fillStyle = '#dbb58a';
+  ctx.beginPath();
+  ctx.ellipse(bodyX, cy, r, ry, 0, Math.PI * 0.5, -Math.PI * 0.5, true);
+  ctx.closePath();
+  ctx.fill();
+
+  // Front of right roll (right-facing semicircle)
+  ctx.beginPath();
+  ctx.ellipse(bodyX + bodyW, cy, r, ry, 0, -Math.PI * 0.5, Math.PI * 0.5, false);
+  ctx.closePath();
+  ctx.fill();
+
+  // Roll outlines
+  ctx.strokeStyle = '#5c3a1e';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(bodyX, cy, r, ry, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(bodyX + bodyW, cy, r, ry, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Top and bottom body edges
+  ctx.beginPath();
+  ctx.moveTo(bodyX, cy - ry);
+  ctx.lineTo(bodyX + bodyW, cy - ry);
+  ctx.moveTo(bodyX, cy + ry);
+  ctx.lineTo(bodyX + bodyW, cy + ry);
+  ctx.stroke();
+}
+
+function drawMedievalNodes(pos) {
+  for (const id of Object.keys(data.persons)) {
+    const p = pos[id];
+    if (!p) continue;
+
+    drawScrollBox(p.x, p.y, p.w, p.h);
+
+    const person = data.persons[id];
+    const yearText = getYearText(person);
+    ctx.fillStyle = '#2c1810';
+    ctx.font = getFont();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (yearText) {
+      ctx.fillText(person.name, p.x + p.w / 2, p.y + p.h / 2 - 9);
+      ctx.font = getSmallFont();
+      ctx.fillStyle = '#4a2e15';
+      ctx.fillText(yearText, p.x + p.w / 2, p.y + p.h / 2 + 10);
+    } else {
+      ctx.fillText(person.name, p.x + p.w / 2, p.y + p.h / 2);
+    }
+  }
+}
+
+// --- Shape helpers ---
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function drawArrowHead(ctx, fromX, fromY, toX, toY, color) {
+  const angle = Math.atan2(toY - fromY, toX - fromX);
+  const size = 8;
+  ctx.beginPath();
+  ctx.moveTo(toX, toY);
+  ctx.lineTo(toX - size * Math.cos(angle - 0.4), toY - size * Math.sin(angle - 0.4));
+  ctx.lineTo(toX - size * Math.cos(angle + 0.4), toY - size * Math.sin(angle + 0.4));
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+// --- Edit Popup ---
+function hitTest(e) {
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left - panX) / zoom;
+  const my = (e.clientY - rect.top - panY) / zoom;
+  for (const id of Object.keys(layoutCache)) {
+    const p = layoutCache[id];
+    if (mx >= p.x && mx <= p.x + p.w && my >= p.y && my <= p.y + p.h) return id;
+  }
+  return null;
+}
+
+function showEditPopup(id) {
+  editingId = id;
+  const person = data.persons[id];
+  if (!person) return;
+  const popup = document.getElementById('edit-popup');
+  const pos = layoutCache[id];
+  if (!pos) return;
+
+  document.getElementById('edit-name').value = person.name;
+  document.getElementById('edit-birth').value = person.birthYear || '';
+  document.getElementById('edit-death').value = person.deathYear || '';
+
+  const wrap = document.getElementById('canvas-wrap');
+  const screenX = pos.x * zoom + panX + (pos.w * zoom) / 2;
+  const screenY = (pos.y + pos.h) * zoom + panY + 8;
+
+  let left = Math.max(10, Math.min(screenX - 100, wrap.clientWidth - 220));
+  let top = Math.max(10, Math.min(screenY, wrap.clientHeight - 150));
+  popup.style.left = left + 'px';
+  popup.style.top = top + 'px';
+  popup.style.display = 'block';
+  document.getElementById('edit-name').focus();
+}
+
+function hideEditPopup() {
+  editingId = null;
+  document.getElementById('edit-popup').style.display = 'none';
+}
+
+function onEditChange() {
+  if (!editingId) return;
+  const person = data.persons[editingId];
+  if (!person) return;
+
+  const name = document.getElementById('edit-name').value.trim();
+  const birth = document.getElementById('edit-birth').value;
+  const death = document.getElementById('edit-death').value;
+
+  if (name) person.name = name;
+  person.birthYear = birth ? parseInt(birth) : null;
+  person.deathYear = death ? parseInt(death) : null;
+
+  save();
+  renderList();
+  layoutAndDraw();
+}
+
+function handleCanvasClick(e) {
+  const hitId = hitTest(e);
+  if (hitId) {
+    showEditPopup(hitId);
+  } else {
+    hideEditPopup();
+  }
+}
+
+// Prevent popup clicks from propagating to canvas
+document.getElementById('edit-popup').addEventListener('mousedown', e => {
+  e.stopPropagation();
+});
+
+// Close popup when clicking outside canvas-wrap (header, sidebar)
+document.addEventListener('click', e => {
+  if (editingId && !document.getElementById('edit-popup').contains(e.target)
+      && !document.getElementById('canvas-wrap').contains(e.target)) {
+    hideEditPopup();
+  }
+});
+
+// --- Pan & Zoom ---
+const wrap = document.getElementById('canvas-wrap');
+
+wrap.addEventListener('mousedown', e => {
+  if (document.getElementById('edit-popup').contains(e.target)) return;
+  dragging = true;
+  dragStart = { x: e.clientX, y: e.clientY };
+  panStart = { x: panX, y: panY };
+  wrap.style.cursor = 'grabbing';
+});
+
+wrap.addEventListener('mousemove', e => {
+  if (dragging) {
+    panX = panStart.x + (e.clientX - dragStart.x);
+    panY = panStart.y + (e.clientY - dragStart.y);
+    draw();
+  }
+  // Tooltip
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left - panX) / zoom;
+  const my = (e.clientY - rect.top - panY) / zoom;
+  let hit = null;
+  for (const id of Object.keys(layoutCache)) {
+    const p = layoutCache[id];
+    if (mx >= p.x && mx <= p.x + p.w && my >= p.y && my <= p.y + p.h) {
+      hit = id;
+      break;
+    }
+  }
+  const tip = document.getElementById('tooltip');
+  if (hit && !dragging) {
+    const person = data.persons[hit];
+    const yearText = getYearText(person);
+    const parents = data.relations.filter(r => r.type === 'parent-child' && r.child === hit)
+      .map(r => data.persons[r.parent]?.name).filter(Boolean);
+    const children = data.relations.filter(r => r.type === 'parent-child' && r.parent === hit)
+      .map(r => data.persons[r.child]?.name).filter(Boolean);
+    let text = `<b>${person.name}</b>`;
+    if (yearText) text += `<br>${yearText}`;
+    if (parents.length) text += `<br>Parents: ${parents.join(', ')}`;
+    if (children.length) text += `<br>Children: ${children.join(', ')}`;
+    tip.innerHTML = text;
+    tip.style.display = 'block';
+    tip.style.left = (e.clientX - rect.left + 12) + 'px';
+    tip.style.top = (e.clientY - rect.top + 12) + 'px';
+  } else {
+    tip.style.display = 'none';
+  }
+});
+
+wrap.addEventListener('mouseup', e => {
+  const dx = e.clientX - dragStart.x;
+  const dy = e.clientY - dragStart.y;
+  const moved = Math.sqrt(dx * dx + dy * dy);
+  if (moved < 5 && !document.getElementById('edit-popup').contains(e.target)) {
+    handleCanvasClick(e);
+  }
+  dragging = false;
+  wrap.style.cursor = 'default';
+});
+
+wrap.addEventListener('mouseleave', () => { dragging = false; wrap.style.cursor = 'default'; });
+
+wrap.addEventListener('wheel', e => {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const oldZoom = zoom;
+  const delta = e.deltaY > 0 ? 0.9 : 1.1;
+  zoom = Math.max(0.1, Math.min(5, zoom * delta));
+  panX = mx - (mx - panX) * (zoom / oldZoom);
+  panY = my - (my - panY) * (zoom / oldZoom);
+  draw();
+}, { passive: false });
+
+// --- Keyboard shortcut: 'c' to center ---
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+  if (e.key === 'c') { autoCenter(); draw(); }
+});
+
+// --- Init ---
+load();
+renderList();
+layoutAndDraw();
+window.addEventListener('resize', () => { draw(); });
+</script>
+</body>
+</html>
